@@ -1,31 +1,18 @@
-# ==============================================
-# OPENVPN LAB 1 & LAB 2 - CENTOS 9
-# ==============================================
-
-# CHANGE ACCORDING TO EXAM NETWORK:
-# VPN Server External IP : 10.55.182.121
+# 1)VPN Server External IP : 10.55.182.121
 # VPN Server Internal IP : 192.168.170.5
-# VPN Client IP          : 10.55.182.84
-# Internal Server IP     : 192.168.170.10
-# Internal LAN           : 192.168.170.0/24
-# Username               : mani
+
+# 2)VPN Client IP          : 10.55.182.84
+
+# 3)Internal Server IP     : 192.168.170.10
+
 # Interfaces             : ens160, ens224
 # Gateway and DNS: Automatic through DHCP on external NICs.
 # No default gateway required on internal NIC.
 # External adapters: Bridged (or NAT if instructed).
 # Internal adapters: Same separate virtual network.
-# Run step by step on the indicated VM, not as a script.
-# Use fresh PKI only; back up existing certificates before resetting.
-# In vim: i to insert, Esc then :wq to save.
-
 # ==============================================
 # LAB 1 - CERTIFICATE BASED AUTHENTICATION
-# ==============================================
-
 # ---- ALL THREE MACHINES ----
-sudo yum update -y
-sudo timedatectl set-timezone Asia/Kolkata
-
 # Check IP, gateway and DNS
 ip a
 ip route
@@ -38,8 +25,6 @@ ping -c 4 10.55.182.121
 ping -c 4 192.168.170.10
 # Internal Server:
 ping -c 4 192.168.170.5
-
-# ==============================================
 # 1. INTERNAL SERVER
 # ==============================================
 mkdir -p ~/vpn-test
@@ -57,19 +42,12 @@ sudo systemctl enable --now sshd
 # Verify
 sudo firewall-cmd --list-all
 curl http://192.168.170.10:8000
-
 # ==============================================
 # 2. VPN SERVER
-# ==============================================
-
-# Disable SELinux as required by lab (isolated lab only)
 sudo vim /etc/selinux/config
 # Change: SELINUX=disabled
 sudo setenforce 0
 getenforce
-# Skip setenforce if already disabled.
-
-# Enable IP forwarding
 echo 1 | sudo tee /proc/sys/net/ipv4/ip_forward
 sudo vim /etc/sysctl.conf
 # Add: net.ipv4.ip_forward = 1
@@ -108,9 +86,6 @@ set_var EASYRSA_NS_COMMENT "Demo Labs"
 set_var EASYRSA_EXT_DIR "$EASYRSA/x509-types"
 set_var EASYRSA_SSL_CONF "$EASYRSA/openssl-easyrsa.cnf"
 set_var EASYRSA_DIGEST "sha256"
-
-# Save and exit.
-
 # Generate CA
 sudo ./easyrsa init-pki
 sudo ./easyrsa build-ca
@@ -218,11 +193,8 @@ verb 3
 
 # CHANGE: remote IP = VPN Server external IP.
 # Save and exit.
-
 # ==============================================
 # 3. VPN CLIENT
-# ==============================================
-
 sudo dnf install epel-release -y
 sudo dnf install openvpn -y
 sudo systemctl enable --now sshd
@@ -233,8 +205,6 @@ sudo firewall-cmd --reload
 sudo vim /etc/selinux/config
 # Change: SELINUX=disabled
 sudo setenforce 0
-# Skip if already disabled.
-
 # ---- SWITCH TO VPN SERVER ----
 sudo scp /etc/openvpn/client/*.* mani@10.55.182.84:/home/mani/
 # CHANGE: Client IP, username and home directory.
@@ -352,20 +322,3 @@ ssh mani@192.168.170.10
 # Disconnect VPN using Ctrl+C.
 # Connect again and enter incorrect password.
 # Expected: AUTH_FAILED.
-
-# ========== LAB 2 COMPLETED ==========
-
-# ==============================================
-# TROUBLESHOOTING (ONLY IF ERROR OCCURS)
-# ==============================================
-sudo systemctl status openvpn-server@server
-sudo tail -n 50 /var/log/openvpn.log
-sudo ss -ulnp | grep 1194
-sudo firewall-cmd --list-all
-sysctl net.ipv4.ip_forward
-ip a
-ip route
-
-# ==============================================
-# END
-# ==============================================
