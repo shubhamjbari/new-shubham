@@ -1,0 +1,134 @@
+NAGIOS ASSIGNMENT 4 - SSH MONITORING AND EMAIL
+=============================================
+# Complete nagios_installation.txt first.
+# VM1 Nagios server: 192.168.125.130
+# VM2 Linux client : 192.168.125.131
+# Replace IPs with actual exam IPs. Run sections on indicated VM.
+
+1. SSH MONITORING SCRIPT (VM2)
+------------------------------
+sudo vim /usr/lib64/nagios/plugins/check_ssh_service.sh
+# Paste the following script (without the section headings):
+#!/bin/bash
+if systemctl is-active --quiet sshd; then
+    echo "OK - SSH service is running"
+    exit 0
+else
+    echo "CRITICAL - SSH service is down"
+    exit 2
+fi
+# Save :wq
+
+sudo chmod +x /usr/lib64/nagios/plugins/check_ssh_service.sh
+# Fix incorrect CRITICAL caused by script SELinux context:
+sudo restorecon -v /usr/lib64/nagios/plugins/check_ssh_service.sh
+sudo systemctl enable --now sshd
+sudo vim /etc/nagios/nrpe.cfg
+# Append the following line (keep existing configuration):
+command[check_ssh_local]=/usr/lib64/nagios/plugins/check_ssh_service.sh
+# Save :wq
+sudo restorecon -v /etc/nagios/nrpe.cfg
+sudo systemctl restart nrpe
+
+# Verify on VM1:
+/usr/local/nagios/libexec/check_nrpe -H 192.168.125.131 -c check_ssh_local
+# Expected: OK - SSH service is running
+
+2. ADD CLIENT AND SERVICE (VM1)
+-------------------------------
+sudo vim /usr/local/nagios/etc/objects/commands.cfg
+# Add only if check_nrpe is not already defined:
+define command {
+    command_name check_nrpe
+    command_line $USER1$/check_nrpe -H $HOSTADDRESS$ -c $ARG1$
+}
+# Save :wq
+
+sudo vim /usr/local/nagios/etc/objects/client2.cfg
+# Paste:
+define host {
+    use linux-server
+    host_name client2
+    alias Linux Client
+    address 192.168.125.131
+}
+
+define service {
+    use generic-service
+    host_name client2
+    service_description SSH Service Status
+    check_command check_nrpe!check_ssh_local
+    max_check_attempts 3
+    check_interval 1
+    retry_interval 1
+    notification_interval 30
+    notification_period 24x7
+    notification_options c,r
+    notifications_enabled 1
+    contacts nagiosadmin
+}
+# Save :wq
+
+sudo vim /usr/local/nagios/etc/nagios.cfg
+# Add once:
+cfg_file=/usr/local/nagios/etc/objects/client2.cfg
+# Ensure existing directive is set to:
+enable_notifications=1
+# Save :wq
+sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg && sudo systemctl restart nagios
+# Firefox: http://192.168.125.130/nagios
+# Hosts: client2 UP; Services: SSH Service Status OK.
+
+3. EMAIL NOTIFICATION (VM1)
+---------------------------
+sudo yum install -y postfix s-nail
+sudo postconf -e 'inet_interfaces = loopback-only'
+sudo systemctl enable --now postfix
+sudo systemctl restart postfix
+# Test local email:
+echo "Nagios Test Email" | s-nail -s "Test Alert" root
+sudo s-nail -u root
+# Inside s-nail: headers, type message number, q to exit.
+# Do not enter sudo commands inside s-nail.
+
+sudo vim /usr/local/nagios/etc/objects/contacts.cfg
+# Modify existing contact block (email MUST NOT be in contactgroup):
+define contact {
+    contact_name nagiosadmin
+    use generic-contact
+    alias Nagios Admin
+    email root@localhost
+}
+# Existing group should have no email directive:
+define contactgroup {
+    contactgroup_name admins
+    alias Nagios Administrators
+    members nagiosadmin
+}
+# Save :wq; do not duplicate existing blocks.
+
+sudo vim /usr/local/nagios/etc/objects/commands.cfg
+# Search /notify-host-by-email and /notify-service-by-email
+# In BOTH command_line entries replace /bin/mail or /usr/bin/mail
+# with /usr/bin/s-nail. Keep all other arguments unchanged.
+# Save :wq
+sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg && sudo systemctl restart nagios
+
+4. FINAL VERIFICATION
+---------------------
+# VM2 (use VMware console, not SSH):
+sudo systemctl stop sshd
+# VM1:
+/usr/local/nagios/libexec/check_nrpe -H 192.168.125.131 -c check_ssh_local
+# Expected CRITICAL - SSH service is down.
+# Firefox: Services -> SSH Service Status -> 3/3 HARD CRITICAL.
+# Checks 1/3 and 2/3 are SOFT; email normally sent at 3/3.
+sudo grep 'SERVICE NOTIFICATION' /usr/local/nagios/var/nagios.log | tail -5
+sudo s-nail -u root
+# Inside mail: headers, select alert message number, q.
+# VM2: restore SSH after testing:
+sudo systemctl start sshd
+# VM1:
+/usr/local/nagios/libexec/check_nrpe -H 192.168.125.131 -c check_ssh_local
+# Expected OK; dashboard returns to OK and recovery alert is sent if enabled.
+# Local administrator email only; external email needs SMTP relay setup.

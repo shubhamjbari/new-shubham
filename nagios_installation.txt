@@ -1,0 +1,110 @@
+NAGIOS INSTALLATION - SERVER AND CLIENT (ASSIGNMENT 4)
+====================================================
+# CentOS Stream 9 / Rocky Linux 9, two VMs, NAT (VMnet8).
+# VM1 Nagios server: 192.168.125.130
+# VM2 Linux client : 192.168.125.131
+# At CDAC, check actual IPs and substitute throughout BOTH files.
+# NAT or Bridged if permitted; both VMs must communicate.
+# Use fresh VMs/snapshots. Run sections separately, not as one script.
+
+1. NETWORK (BOTH VMs)
+---------------------
+sudo nmtui
+# IPv4 Automatic (DHCP); remove old static IP/gateway/DNS.
+ip -br a
+ip route
+ping -c 4 google.com
+# VM1: ping -c 4 192.168.125.131
+# VM2: ping -c 4 192.168.125.130
+
+# DNS fix ONLY if internet IP works but names do not resolve:
+# nmcli con show --active
+# Replace ens160 with actual connection NAME, use permitted lab DNS.
+# sudo nmcli con mod ens160 ipv4.dns "8.8.8.8 1.1.1.1" ipv4.ignore-auto-dns yes
+# sudo nmcli con up ens160
+# sudo yum clean all
+# sudo yum makecache
+
+2. NAGIOS CORE (VM1)
+--------------------
+sudo hostnamectl set-hostname nagios-srv
+# Lab only, temporary permissive SELinux as in our practice:
+sudo setenforce 0
+sudo yum install -y gcc glibc glibc-common wget unzip httpd php php-cli gd gd-devel openssl-devel net-snmp perl make gettext autoconf net-snmp-utils epel-release automake tar dnf-plugins-core
+sudo dnf config-manager --set-enabled crb
+cd /tmp
+wget -O nagioscore.tar.gz https://assets.nagios.com/downloads/nagioscore/releases/nagios-4.5.14.tar.gz
+tar xzf nagioscore.tar.gz
+cd nagios-4.5.14
+sudo ./configure
+sudo make all
+sudo make install-groups-users
+sudo usermod -a -G nagios apache
+sudo make install
+sudo make install-commandmode
+sudo make install-config
+sudo make install-webconf
+sudo make install-daemoninit
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+sudo htpasswd -c /usr/local/nagios/etc/htpasswd.users nagiosadmin
+sudo systemctl enable --now httpd
+
+3. NAGIOS PLUGINS (VM1)
+-----------------------
+sudo yum install -y perl-Net-SNMP
+cd /tmp
+wget -O nagios-plugins.tar.gz https://github.com/nagios-plugins/nagios-plugins/archive/release-2.2.1.tar.gz
+tar xzf nagios-plugins.tar.gz
+cd nagios-plugins-release-2.2.1
+sudo ./tools/setup
+sudo ./configure
+sudo make
+sudo make install
+
+# Fix missing check_ping/check_disk and other plugins in dashboard.
+# Do NOT use nagios-plugins-all (Perl dependency error).
+sudo yum install -y nagios-plugins-ping nagios-plugins-disk nagios-plugins-load nagios-plugins-users nagios-plugins-procs nagios-plugins-swap nagios-plugins-http nagios-plugins-ssh nagios-plugins-nrpe
+sudo cp /usr/lib64/nagios/plugins/check_* /usr/local/nagios/libexec/
+# Fix HTTP 403 on default Apache page (fresh lab VM only).
+echo "Nagios Web Server" | sudo tee /var/www/html/index.html
+sudo /usr/local/nagios/bin/nagios -v /usr/local/nagios/etc/nagios.cfg
+# Continue only if Total Errors: 0.
+sudo systemctl enable --now nagios
+sudo systemctl status nagios
+# Firefox: http://192.168.125.130/nagios
+# Username: nagiosadmin; password entered above.
+
+4. NRPE INSTALLATION (VM2)
+--------------------------
+sudo hostnamectl set-hostname client2
+sudo yum install -y epel-release dnf-plugins-core
+sudo dnf config-manager --set-enabled crb
+sudo yum install -y nrpe nagios-plugins-load openssh-server
+sudo vim /etc/nagios/nrpe.cfg
+# Modify existing allowed_hosts line (do not replace entire file):
+# allowed_hosts=127.0.0.1,192.168.125.130
+# Save :wq
+
+# Fix NRPE unable to read config / SELinux context error:
+sudo chown root:nrpe /etc/nagios/nrpe.cfg
+sudo chmod 640 /etc/nagios/nrpe.cfg
+sudo restorecon -v /etc/nagios/nrpe.cfg
+sudo systemctl enable --now sshd firewalld
+sudo firewall-cmd --permanent --add-port=5666/tcp
+sudo firewall-cmd --reload
+sudo systemctl enable --now nrpe
+sudo systemctl restart nrpe
+sudo systemctl status nrpe
+sudo ss -lntp | grep 5666
+
+5. VERIFY NRPE (VM1)
+--------------------
+/usr/local/nagios/libexec/check_nrpe -H 192.168.125.131
+# Expected: NRPE v4.x.x
+/usr/local/nagios/libexec/check_ping -H 192.168.125.131 -w 100,20% -c 500,60%
+# If both work, installation is completed.
+# For SSH monitoring and email, continue with nagios_email.txt.
+# Take snapshots of both VMs after successful installation.
+# Never upload passwords to GitHub.
