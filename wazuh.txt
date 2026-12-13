@@ -1,0 +1,81 @@
+WAZUH SIEM - PREINSTALLED CENTOS 8 LAB
+====================================
+Server: CentOS 8, Wazuh 4.14.11 (already installed)
+Server IP: 10.15.74.211 (example; check current IP)
+Linux client: CentOS 9
+Windows client: Windows VM or authorized Windows machine
+Network: NAT or Bridged; clients must reach server.
+
+1. OPEN WAZUH DASHBOARD
+-----------------------
+On Wazuh server:
+ip -br a
+
+On Windows Firefox (No proxy), open:
+https://10.15.74.211
+# Replace IP with current server IP. Use HTTPS.
+# Accept self-signed certificate warning only for your own lab VM.
+
+Retrieve existing admin password on server:
+sudo find / -name wazuh-install-files.tar 2>/dev/null
+sudo tar -O -xf /etc/yum.repos.d/wazuh-install-files.tar wazuh-install-files/wazuh-passwords.txt | grep -A 1 "'admin'"
+# Change archive path if different. Do not share password.
+# Login: admin / password displayed. If changed, ask sir for current password.
+# No installation, password reset or server service verification needed for the prepared VM.
+
+2. ADD LINUX CLIENT
+-------------------
+Dashboard -> Agent management -> Summary -> Deploy new agent
+Select Linux -> RPM amd64 -> Server address: 10.15.74.211
+Agent name: linux-client; Group: default
+Copy dashboard-generated installation command to Linux client.
+
+# Commands used in our lab (download in /tmp to avoid permission error):
+cd /tmp
+curl -fLo wazuh-agent-4.14.11-1.x86_64.rpm https://packages.wazuh.com/4.x/yum/wazuh-agent-4.14.11-1.x86_64.rpm && sudo WAZUH_MANAGER='10.15.74.211' WAZUH_AGENT_NAME='linux-client' rpm -ihv wazuh-agent-4.14.11-1.x86_64.rpm
+sudo systemctl daemon-reload
+sudo systemctl enable --now wazuh-agent
+sudo systemctl restart wazuh-agent
+
+Dashboard -> Back to agent list -> linux-client should be Active.
+# If needed, correct server IP in /var/ossec/etc/ossec.conf using sudo vim, then restart agent.
+
+3. ADD WINDOWS CLIENT
+---------------------
+Dashboard -> Agent management -> Summary -> Deploy new agent
+Select Windows -> MSI -> Server address: 10.15.74.211
+Agent name: windows-client; Group: default
+Copy generated PowerShell installation command.
+Run it in PowerShell as Administrator on Windows client.
+NET START wazuh
+
+Dashboard -> Back to agent list -> windows-client should be Active.
+# If not active, check server IP in C:\Program Files (x86)\ossec-agent\ossec.conf
+# Restart from administrator PowerShell:
+NET STOP wazuh
+NET START wazuh
+
+4. VIEW VULNERABILITIES AND INVENTORY
+-------------------------------------
+Dashboard -> Agent management -> Summary -> select agent name.
+Scroll to Vulnerability Detection -> Critical (if present) -> Inventory.
+View system inventory and available vulnerability information.
+# Repeat for Linux and Windows clients. Data may take time to populate.
+
+5. IMPORTANT COMMANDS (REFERENCE ONLY)
+--------------------------------------
+# On server:
+sudo /var/ossec/bin/wazuh-control info
+sudo /var/ossec/bin/agent_control -l
+sudo /var/ossec/bin/agent_control -L
+sudo /var/ossec/bin/verify-agent-conf
+# No need to run these to open dashboard.
+
+# If dashboard is unreachable, first check the current IP and browser proxy.
+# Existing lab firewall already permits TCP 443, 1514 and 1515.
+# Do not reinstall Wazuh or reset password unnecessarily.
+
+Source: Sir's Wazuh installation and configuration document, pages 6-7,
+9-21 and selected reference commands from page 22; password archive retrieval,
+/tmp download and Linux restart are adaptations from our practical.
+Windows agent and vulnerability/inventory checks are not yet confirmed tested.
