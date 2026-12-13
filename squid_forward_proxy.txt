@@ -1,12 +1,8 @@
-SQUID FORWARD PROXY - NDC LAB (Page 14)
+SQUID FORWARD PROXY 
 ======================================
 # CentOS Stream 9, 2 VMs, NAT or Bridged (same reachable network).
 # VM1 Squid server: 192.168.125.130
 # VM2 Client:       192.168.125.131
-# Exam: change IPs in ACLs, ping commands and Firefox proxy settings.
-# Notes use manager IP 192.168.125.30; adapted to our client IP.
-# With DHCP, check IP/gateway/DNS; change via nmtui only if necessary.
-# Run each experiment separately; do not paste all ACL examples together.
 
 1. NETWORK CHECK (BOTH VMs)
 --------------------------
@@ -128,16 +124,5 @@ sudo systemctl status squid
 sudo ls /var/spool/squid
 sudo tail -f /var/log/squid/access.log
 # VM2 Firefox: open http://example.com and reload.
-# TCP_MISS = fetched from origin; TCP_HIT/TCP_MEM_HIT = cached response.
-# Cache hit not guaranteed; HTTPS tunnels do not cache web content.
-# Caching verification was not yet confirmed during our practice.
 
-8. OTHER ACL TYPES IN NOTES (REFERENCE ONLY)
--------------------------------------------
-# src = client IP; dst = destination IP; srcdomain = client domain;
-# dstdomain = destination domain; url_regex = URL pattern; time = time range.
-# dst, srcdomain and url_regex were not separately practised.
-# Notes list these types; no additional examples claimed from notes.
 
-# To finish, remove manual proxy in Firefox if using direct access again.
-# Installation, firewall, verification and extended ACL tests supplement page 14.
