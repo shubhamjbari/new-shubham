@@ -1,0 +1,173 @@
+SNORT IDS - LINUX (ASSIGNMENT 3)
+===============================
+
+1. VM CONFIGURATION
+-------------------
+VM1 - CentOS Stream 9 (Snort Server)
+IP: 192.168.125.130
+Interface: ens160
+Network: NAT (VMnet8)
+RAM: 4 GB
+
+VM2 - Kali Linux
+IP: 192.168.125.129
+Interface: eth0
+Network: NAT (VMnet8)
+RAM: 2 GB
+
+# On both machines
+ip -br a
+ip route
+ping -c 4 google.com
+
+# On CentOS
+sudo nmtui
+sudo hostnamectl set-hostname snort-server
+sudo setenforce 0
+
+
+2. INSTALL SNORT (CENTOS)
+------------------------
+sudo dnf install -y epel-release dnf-plugins-core
+sudo dnf config-manager --set-enabled crb
+
+sudo dnf install -y gcc gcc-c++ libnetfilter_queue-devel git flex bison zlib zlib-devel pcre pcre-devel libdnet libdnet-devel libnghttp2 wget xz-devel
+
+cd ~
+wget https://www.snort.org/downloads/snort/snort-2.9.20-1.f35.x86_64.rpm
+
+sudo yum localinstall snort-2.9.20-1.f35.x86_64.rpm -y
+
+# Fix libdnet.1 missing error
+ls -l /usr/lib64/libdnet*
+sudo ln -s /usr/lib64/libdnet.so.1.0.1 /usr/lib64/libdnet.1
+sudo ldconfig
+
+sudo snort -V
+
+# Ignore chkconfig warning if Snort works.
+
+
+3. CONFIGURE SNORT
+------------------
+# Find exact line numbers
+sudo grep -nE 'ipvar HOME_NET|ipvar EXTERNAL_NET|var RULE_PATH|var SO_RULE_PATH|var PREPROC_RULE_PATH|var WHITE_LIST_PATH|var BLACK_LIST_PATH|output unified2:|include.*local.rules' /etc/snort/snort.conf
+
+sudo vim /etc/snort/snort.conf
+
+# Display line numbers in vim
+:set number
+
+# Modify the following existing lines.
+# Line numbers are approximate except line 48.
+# Type :48 in vim to jump to line 48.
+
+# Line 45 (approx)
+ipvar HOME_NET 192.168.125.0/24
+
+# Line 48
+ipvar EXTERNAL_NET !$HOME_NET
+
+# Lines 104-106 (approx)
+var RULE_PATH rules
+var SO_RULE_PATH so_rules
+var PREPROC_RULE_PATH preproc_rules
+
+# Lines 113-114 (approx)
+var WHITE_LIST_PATH /etc/snort/rules
+var BLACK_LIST_PATH /etc/snort/rules
+
+# Lines 520-550 (approx)
+# Search using /output unified2
+output unified2: filename snort.log, limit 128
+
+# Save using :wq
+
+sudo touch /etc/snort/rules/white_list.rules
+sudo touch /etc/snort/rules/black_list.rules
+sudo touch /etc/snort/rules/local.rules
+
+sudo mkdir -p /usr/local/lib/snort_dynamicrules
+sudo chown -R snort:snort /usr/local/lib/snort_dynamicrules
+
+# Fix missing app-detect.rules and other rule files
+sudo cp /etc/snort/snort.conf /etc/snort/snort.conf.bak
+
+sudo sed -i '/^[[:space:]]*include \$RULE_PATH\//s/^/#/' /etc/snort/snort.conf
+
+sudo vim /etc/snort/snort.conf
+
+# Press G to go to the last line and add:
+include $RULE_PATH/local.rules
+
+# Save and verify
+sudo snort -T -c /etc/snort/snort.conf -i ens160
+
+# Expected:
+# Snort successfully validated the configuration!
+
+
+4. CUSTOM RULES (CENTOS)
+-----------------------
+sudo vim /etc/snort/rules/local.rules
+
+# Rule 1 - Ping to Google DNS
+alert icmp any any -> 8.8.8.8 any (msg:"Ping to Google DNS"; itype:8; sid:1000001; rev:1;)
+
+# Rule 2 - Facebook
+alert udp any 53 -> $HOME_NET any (msg:"Trying Facebook Access"; content:"facebook"; nocase; sid:1000003; rev:1;)
+
+# Rule 3 - Instagram
+alert udp any 53 -> $HOME_NET any (msg:"Trying Instagram Access"; content:"instagram"; nocase; sid:1000004; rev:1;)
+
+# Rule 4 - ICMP size greater than 128
+alert icmp any any -> $HOME_NET any (msg:"Possible Ping of Death"; dsize:>128; sid:1000005; rev:1;)
+
+# Rule 5 - TTL less than 5
+alert icmp any any -> $HOME_NET any (msg:"Vulnerable TTL Value"; ttl:<5; sid:1000006; rev:1;)
+
+# Rule 6 - Port scanning detection
+alert tcp any any -> $HOME_NET any (msg:"Possible Port Scanning"; flags:S; detection_filter:track by_src,count 20,seconds 5; sid:1000007; rev:1;)
+
+# Rule 7 - Ping flood detection
+alert icmp any any -> $HOME_NET any (msg:"Possible Ping Flood"; detection_filter:track by_src,count 15,seconds 5; sid:1000008; rev:1;)
+
+
+5. START SNORT (CENTOS)
+----------------------
+sudo snort -T -c /etc/snort/snort.conf -i ens160
+
+sudo snort -A console -i ens160 -c /etc/snort/snort.conf -q
+
+# Keep terminal running.
+
+
+6. VERIFICATION
+---------------
+# Rule 1 - From another CentOS terminal
+ping -c 4 8.8.8.8
+
+# Rule 2 and 3 - From CentOS
+sudo yum install -y bind-utils
+nslookup facebook.com
+nslookup instagram.com
+
+# Rule 4 - From Kali
+ping -c 4 -s 255 192.168.125.130
+
+# Rule 5 - From Kali
+ping -c 4 -t 3 192.168.125.130
+
+# Check alerts in Snort terminal.
+# Ctrl+C to stop Snort.
+
+
+7. CHANGES DURING LAB EXAM
+-------------------------
+# Change HOME_NET according to subnet.
+# Change ens160 according to interface.
+# Change CentOS and Kali IP addresses.
+# Assignment DNS: 192.168.72.20
+# Use actual DNS IP instead of 'any' if asked.
+# NAT or Bridged: both VMs on same network.
+# Use grep command to confirm line numbers.
