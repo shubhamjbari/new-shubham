@@ -1,0 +1,83 @@
+NGINX REVERSE PROXY - FROM SCRATCH (CentOS Stream 9)
+==================================================
+VM1 NGINX:    192.168.125.132
+VM2 Apache 1: 192.168.125.130
+VM3 Apache 2: 192.168.125.131
+Network: All NAT or all Bridged.
+# Exam: Check actual IPs, gateway and DNS; replace IPs below if changed.
+# On all VMs: use nmtui to set IPv4 Automatic (DHCP) if needed.
+
+sudo nmtui
+ip -br a
+ip route
+ping -c 4 google.com
+
+STEP 1 - VM2 (Apache Server 1)
+sudo yum install httpd -y
+sudo systemctl enable --now httpd firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+echo 'Welcome to Apache Server 1 - 192.168.125.130' | sudo tee /var/www/html/index.html
+
+STEP 2 - VM3 (Apache Server 2)
+sudo yum install httpd -y
+sudo systemctl enable --now httpd firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+echo 'Welcome to Apache Server 2 - 192.168.125.131' | sudo tee /var/www/html/index.html
+
+# Verify in Windows Firefox (No proxy):
+# http://192.168.125.130 and http://192.168.125.131
+
+STEP 3 - VM1 (NGINX)
+# Only if reusing a VM with Squid already installed on port 80:
+# sudo systemctl disable --now squid
+sudo yum install nginx -y
+sudo systemctl enable --now nginx firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+sudo cp /etc/nginx/nginx.conf ~/nginx.conf.bak
+sudo vim /etc/nginx/nginx.conf
+
+# Clear using ggdG in normal mode, press i and paste this config:
+events {}
+
+http {
+    server {
+        listen 80;
+        location / {
+            proxy_pass http://192.168.125.130/;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+        location /courses {
+            proxy_pass http://192.168.125.131/;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        }
+    }
+}
+# Esc then :wq
+
+STEP 4 - SELinux / 502 BAD GATEWAY FIX (VM1)
+# Allow NGINX to connect to backend servers without disabling SELinux.
+sudo setsebool -P httpd_can_network_connect 1
+sudo nginx -t
+# If syntax test succeeds:
+sudo systemctl restart nginx
+sudo systemctl status nginx
+
+STEP 5 - VERIFICATION (Windows Firefox, No proxy)
+# http://192.168.125.132         -> Apache Server 1
+# http://192.168.125.132/courses -> Apache Server 2
+
+# VM1 logs:
+sudo tail -f /var/log/nginx/access.log
+# Ctrl+C to exit.
+# If 502 persists, check backend Apache services, firewall and connectivity:
+ping -c 4 192.168.125.130
+ping -c 4 192.168.125.131
+sudo tail -n 30 /var/log/nginx/error.log
+
+# No Squid installation or Windows hosts file changes required.
+# This is the standalone Apache-based practical, not a verbatim NDC notes transcription.
