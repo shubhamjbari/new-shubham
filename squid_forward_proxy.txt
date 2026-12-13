@@ -1,0 +1,143 @@
+SQUID FORWARD PROXY - NDC LAB (Page 14)
+======================================
+# CentOS Stream 9, 2 VMs, NAT or Bridged (same reachable network).
+# VM1 Squid server: 192.168.125.130
+# VM2 Client:       192.168.125.131
+# Exam: change IPs in ACLs, ping commands and Firefox proxy settings.
+# Notes use manager IP 192.168.125.30; adapted to our client IP.
+# With DHCP, check IP/gateway/DNS; change via nmtui only if necessary.
+# Run each experiment separately; do not paste all ACL examples together.
+
+1. NETWORK CHECK (BOTH VMs)
+--------------------------
+sudo nmtui
+ip -br a
+ip route
+ping -c 4 google.com
+# VM1: ping -c 4 192.168.125.131
+# VM2: ping -c 4 192.168.125.130
+
+2. INSTALL SQUID (VM1)
+----------------------
+sudo hostnamectl set-hostname squid-server
+sudo yum install squid -y
+sudo systemctl enable --now squid
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-port=3128/tcp
+sudo firewall-cmd --reload
+sudo systemctl status squid
+sudo ss -lntp | grep 3128
+sudo cp /etc/squid/squid.conf ~/squid.conf.bak
+
+3. ALLOW MANAGER TO ACCESS FACEBOOK (VM1)
+-----------------------------------------
+sudo vim /etc/squid/squid.conf
+# Search /INSERT YOUR OWN in vim.
+# Add below that heading, before general allow rules, retaining default safety rules.
+# First 3 lines from notes (IP adapted); last 2 are supplementary.
+
+acl manager-pc src 192.168.125.131
+acl fb dstdomain .facebook.com
+http_access allow manager-pc fb
+http_access deny fb
+http_access allow manager-pc
+
+# Retain existing http_port 3128 and final http_access deny all.
+# Save :wq, then run:
+sudo squid -k parse && sudo systemctl restart squid
+
+# VM2 Firefox: Settings > General > Network Settings > Settings
+# Manual proxy: HTTP proxy 192.168.125.130, port 3128
+# Tick Also use this proxy for HTTPS, click OK.
+# Verify facebook.com and google.com open.
+# VM1: verify proxy requests from client IP:
+sudo tail -f /var/log/squid/access.log
+# Ctrl+C to exit.
+
+4. BLOCK FACEBOOK (VM1) - PRACTICE VARIATION
+--------------------------------------------
+sudo vim /etc/squid/squid.conf
+# Replace only previous custom ACL block with:
+
+acl manager-pc src 192.168.125.131
+acl fb dstdomain .facebook.com
+http_access deny manager-pc fb
+http_access allow manager-pc
+
+sudo squid -k parse && sudo systemctl restart squid
+# Firefox private window (Ctrl+Shift+P): Facebook blocked, Google allowed.
+sudo tail -f /var/log/squid/access.log
+# Expected blocked request: TCP_DENIED/403
+
+5. WEBSITE LIST USING TEXT FILE (VM1)
+------------------------------------
+sudo vim /etc/squid/file.txt
+# Add these domain names and save:
+.facebook.com
+.instagram.com
+.youtube.com
+
+sudo vim /etc/squid/squid.conf
+# Replace previous custom ACL block with:
+
+acl manager-pc src 192.168.125.131
+acl blocked-sites dstdomain "/etc/squid/file.txt"
+http_access deny blocked-sites
+http_access allow manager-pc
+
+sudo squid -k parse && sudo systemctl restart squid
+# Firefox: Facebook, Instagram, YouTube blocked; Google and Python allowed.
+sudo tail -f /var/log/squid/access.log
+# Notes show: acl allowed-sites dstdomain "/etc/squid/file.txt"
+# Our practical uses the same method with a blocked-sites list.
+
+6. TIME-BASED ACL (VM1)
+----------------------
+date
+timedatectl
+sudo vim /etc/squid/squid.conf
+# Replace previous custom ACL block with:
+
+acl manager-pc src 192.168.125.131
+acl office-time time SMTWHFA 16:00-19:00
+http_access allow manager-pc office-time
+http_access deny manager-pc
+
+sudo squid -k parse && sudo systemctl restart squid
+# Firefox: Google allowed 4 PM to 7 PM server time, blocked outside.
+# For exam testing, adjust range to include/exclude current server time.
+# S=Sun M=Mon T=Tue W=Wed H=Thu F=Fri A=Sat.
+
+7. ENABLE CACHING (VM1)
+-----------------------
+sudo vim /etc/squid/squid.conf
+# Replace previous custom ACL block with:
+acl manager-pc src 192.168.125.131
+http_access allow manager-pc
+
+# Search /cache_dir in vim; uncomment or add once (notes page 14):
+cache_dir ufs /var/spool/squid 100 16 256
+# 100 MB, 16 first-level directories, 256 second-level directories.
+# Save :wq.
+sudo squid -k parse
+# Proceed only if parsing succeeds.
+sudo systemctl stop squid
+sudo squid -z
+sudo systemctl start squid
+sudo systemctl status squid
+sudo ls /var/spool/squid
+sudo tail -f /var/log/squid/access.log
+# VM2 Firefox: open http://example.com and reload.
+# TCP_MISS = fetched from origin; TCP_HIT/TCP_MEM_HIT = cached response.
+# Cache hit not guaranteed; HTTPS tunnels do not cache web content.
+# Caching verification was not yet confirmed during our practice.
+
+8. OTHER ACL TYPES IN NOTES (REFERENCE ONLY)
+-------------------------------------------
+# src = client IP; dst = destination IP; srcdomain = client domain;
+# dstdomain = destination domain; url_regex = URL pattern; time = time range.
+# dst, srcdomain and url_regex were not separately practised.
+# Notes list these types; no additional examples claimed from notes.
+
+# To finish, remove manual proxy in Firefox if using direct access again.
+# Installation, firewall, verification and extended ACL tests supplement page 14.
