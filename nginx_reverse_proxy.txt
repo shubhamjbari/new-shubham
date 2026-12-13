@@ -1,8 +1,8 @@
 NGINX REVERSE PROXY - FROM SCRATCH (CentOS Stream 9)
 ==================================================
 VM1 NGINX:    192.168.125.132
-VM2 Apache 1: 192.168.125.130
-VM3 Apache 2: 192.168.125.131
+VM2 Backend 1: 192.168.125.130
+VM3 Backend 2: 192.168.125.131
 Network: All NAT or all Bridged.
 # Exam: Check actual IPs, gateway and DNS; replace IPs below if changed.
 # On all VMs: use nmtui to set IPv4 Automatic (DHCP) if needed.
@@ -11,6 +11,10 @@ sudo nmtui
 ip -br a
 ip route
 ping -c 4 google.com
+
+# Choose Apache OR Python at this step (not both required).
+# If iptables-services is running, disable it before enabling firewalld.
+# sudo systemctl disable --now iptables ip6tables  # only if installed/active
 
 STEP 1 - VM2 (Apache Server 1)
 sudo yum install httpd -y
@@ -28,6 +32,22 @@ echo 'Welcome to Apache Server 2 - 192.168.125.131' | sudo tee /var/www/html/ind
 
 # Verify in Windows Firefox (No proxy):
 # http://192.168.125.130 and http://192.168.125.131
+
+# If using Python instead of Apache, SKIP the Apache setup above.
+# Run these commands on BOTH VM2 and VM3:
+sudo yum install python3 -y
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-port=8000/tcp
+sudo firewall-cmd --reload
+mkdir -p ~/data1
+cd ~/data1
+# VM2 only:
+echo 'This website is hosted on client1 - 192.168.125.130' > index.html
+# VM3 only:
+echo 'This website is hosted on client2 - 192.168.125.131' > index.html
+# Both VMs: keep this terminal running (Ctrl+C stops server).
+python3 -m http.server 8000
+# Windows Firefox: http://192.168.125.130:8000 and http://192.168.125.131:8000
 
 STEP 3 - VM1 (NGINX)
 # Only if reusing a VM with Squid already installed on port 80:
@@ -57,6 +77,12 @@ http {
         }
     }
 }
+# If using Python, change ONLY the two location/proxy_pass lines above:
+# location / {                  -> location /client1 {
+# proxy_pass http://192.168.125.130/; -> proxy_pass http://192.168.125.130:8000/;
+# location /courses {           -> location /client2 {
+# proxy_pass http://192.168.125.131/; -> proxy_pass http://192.168.125.131:8000/;
+# Keep the proxy_set_header lines unchanged.
 # Esc then :wq
 
 STEP 4 - SELinux / 502 BAD GATEWAY FIX (VM1)
@@ -71,13 +97,17 @@ STEP 5 - VERIFICATION (Windows Firefox, No proxy)
 # http://192.168.125.132         -> Apache Server 1
 # http://192.168.125.132/courses -> Apache Server 2
 
+# Python verification instead: http://192.168.125.132/client1 and
+# http://192.168.125.132/client2
+
 # VM1 logs:
 sudo tail -f /var/log/nginx/access.log
 # Ctrl+C to exit.
-# If 502 persists, check backend Apache services, firewall and connectivity:
+# If 502 persists, check backend Apache services or Python terminals, port 80 or 8000, firewall and connectivity:
 ping -c 4 192.168.125.130
 ping -c 4 192.168.125.131
 sudo tail -n 30 /var/log/nginx/error.log
 
 # No Squid installation or Windows hosts file changes required.
-# This is the standalone Apache-based practical, not a verbatim NDC notes transcription.
+# Python paths/port follow the handwritten notes; IPs and firewalld are adapted.
+# Python method not yet practically verified.
