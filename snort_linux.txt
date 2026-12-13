@@ -1,20 +1,15 @@
-SNORT IDS - LINUX (ASSIGNMENT 3)
-===============================
-
+SNORT IDS
 1. VM CONFIGURATION
 -------------------
 VM1 - CentOS Stream 9 (Snort Server)
 IP: 192.168.125.130
 Interface: ens160
 Network: NAT (VMnet8)
-RAM: 4 GB
 
 VM2 - Kali Linux
 IP: 192.168.125.129
 Interface: eth0
 Network: NAT (VMnet8)
-RAM: 2 GB
-
 # On both machines
 ip -br a
 ip route
@@ -24,8 +19,6 @@ ping -c 4 google.com
 sudo nmtui
 sudo hostnamectl set-hostname snort-server
 sudo setenforce 0
-
-
 2. INSTALL SNORT (CENTOS)
 ------------------------
 sudo dnf install -y epel-release dnf-plugins-core
@@ -46,7 +39,6 @@ sudo ldconfig
 sudo snort -V
 
 # Ignore chkconfig warning if Snort works.
-
 
 3. CONFIGURE SNORT
 ------------------
@@ -159,15 +151,3 @@ ping -c 4 -s 255 192.168.125.130
 ping -c 4 -t 3 192.168.125.130
 
 # Check alerts in Snort terminal.
-# Ctrl+C to stop Snort.
-
-
-7. CHANGES DURING LAB EXAM
--------------------------
-# Change HOME_NET according to subnet.
-# Change ens160 according to interface.
-# Change CentOS and Kali IP addresses.
-# Assignment DNS: 192.168.72.20
-# Use actual DNS IP instead of 'any' if asked.
-# NAT or Bridged: both VMs on same network.
-# Use grep command to confirm line numbers.
