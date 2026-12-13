@@ -1,0 +1,93 @@
+SQUID REVERSE PROXY - CENTOS STREAM 9
+====================================
+VM1 Squid:    192.168.125.132
+VM2 Apache 1: 192.168.125.130
+VM3 Apache 2: 192.168.125.131
+Network: All NAT or all Bridged, IPv4 Automatic (DHCP).
+# Exam: check actual IPs and replace them in cache_peer and Windows hosts.
+# If Bridged fails on lab Wi-Fi, use NAT.
+
+1. NETWORK CHECK (ALL VMs)
+sudo nmtui
+ip -br a
+ip route
+ping -c 4 google.com
+# Verify that all VMs can communicate with each other.
+
+2. APACHE INSTALLATION (VM2 AND VM3)
+sudo yum install httpd -y
+sudo systemctl enable --now httpd
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+
+# VM2 (.130) only:
+echo "Welcome to www.abc.lab - Server 1" | sudo tee /var/www/html/index.html
+
+# VM3 (.131) only:
+echo "Welcome to www.xyz.lab - Server 2" | sudo tee /var/www/html/index.html
+
+# Verify in Windows Firefox (No proxy):
+# http://192.168.125.130
+# http://192.168.125.131
+
+3. SQUID INSTALLATION (VM1 .132)
+sudo yum install squid -y
+sudo systemctl enable --now squid
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+sudo cp /etc/squid/squid.conf ~/squid.conf.bak
+# Port 80 must be free on VM1; stop nginx/httpd if already running there.
+
+4. SQUID REVERSE PROXY CONFIGURATION (VM1)
+sudo vim /etc/squid/squid.conf
+# Clear existing content: Esc, ggdG, then i.
+# Paste only the following configuration:
+
+http_port 80 accel defaultsite=www.abc.lab
+
+cache_peer 192.168.125.130 parent 80 0 no-query originserver name=server_1
+cache_peer 192.168.125.131 parent 80 0 no-query originserver name=server_2
+
+acl site1 dstdomain www.abc.lab
+acl site2 dstdomain www.xyz.lab
+
+cache_peer_access server_1 allow site1
+cache_peer_access server_1 deny all
+cache_peer_access server_2 allow site2
+cache_peer_access server_2 deny all
+
+http_access allow site1
+http_access allow site2
+http_access deny all
+
+never_direct allow all
+
+# Save: Esc, :wq
+# Run in terminal:
+sudo squid -k parse
+sudo systemctl restart squid
+sudo systemctl status squid
+sudo ss -lntp | grep ':80'
+
+5. WINDOWS BASE MACHINE - DOMAIN MAPPING
+# Open Notepad as Administrator and edit:
+# C:\Windows\System32\drivers\etc\hosts
+# Add both lines (both must point to Squid):
+192.168.125.132 www.abc.lab
+192.168.125.132 www.xyz.lab
+# Save the hosts file.
+
+6. FINAL VERIFICATION (WINDOWS FIREFOX)
+# Settings -> Network Settings -> No proxy
+# http://www.abc.lab -> Welcome to www.abc.lab - Server 1
+# http://www.xyz.lab -> Welcome to www.xyz.lab - Server 2
+
+# On VM1, refresh both websites and check logs:
+sudo tail -f /var/log/squid/access.log
+# Ctrl+C to exit.
+
+# Both websites showing their respective pages = practical completed.
+# This is the Apache-based Squid reverse proxy method practised successfully,
+# not the handwritten NGINX reverse proxy example.
