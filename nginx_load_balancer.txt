@@ -1,0 +1,139 @@
+NGINX LOAD BALANCER - FROM SCRATCH
+=================================
+OS: CentOS Stream 9; all 3 VMs NAT or Bridged.
+VM1 NGINX: 192.168.125.132
+VM2 Apache 1: 192.168.125.130
+VM3 Apache 2: 192.168.125.131
+# Exam: replace IPs throughout with actual IPs. Use DHCP or assigned IP/gateway/DNS.
+# Squid and reverse proxy setup are not required.
+
+1. ALL THREE VMs - NETWORK
+sudo nmtui
+ip -br a
+ip route
+ping -c 4 google.com
+# Verify the VMs can ping each other.
+
+2. VM2 AND VM3 - APACHE
+sudo yum install httpd -y
+sudo systemctl enable --now httpd
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+
+# VM2 only:
+echo 'Apache Server 1 - 192.168.125.130' | sudo tee /var/www/html/index.html
+
+# VM3 only:
+echo 'Apache Server 2 - 192.168.125.131' | sudo tee /var/www/html/index.html
+
+# Windows Firefox (No proxy): verify http://192.168.125.130 and http://192.168.125.131
+
+3. VM1 - INSTALL NGINX
+# Only if reusing a VM with Squid running on port 80:
+# sudo systemctl disable --now squid
+sudo yum install nginx -y
+sudo systemctl enable --now nginx
+sudo systemctl enable --now firewalld
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --reload
+
+# Prevent SELinux-related 502 Bad Gateway:
+sudo setsebool -P httpd_can_network_connect 1
+
+4. ROUND ROBIN (DEFAULT)
+sudo cp /etc/nginx/nginx.conf ~/nginx-before-lb.conf
+sudo vim /etc/nginx/nginx.conf
+# In Vim normal mode: ggdG, press i, paste configuration below, Esc, :wq
+
+events {}
+http {
+    upstream backend {
+        server 192.168.125.130;
+        server 192.168.125.131;
+    }
+    server {
+        listen 80;
+        location / {
+            proxy_pass http://backend/;
+        }
+    }
+}
+
+# Validate and restart:
+sudo nginx -t && sudo systemctl restart nginx
+sudo systemctl status nginx
+# Windows Firefox (No proxy): http://192.168.125.132
+# Refresh with Ctrl+F5; expect requests distributed to both servers.
+# Exact alternation is not guaranteed across multiple workers/browser requests.
+
+5. OTHER ALGORITHMS (VM1)
+# sudo vim /etc/nginx/nginx.conf
+# Replace ONLY the upstream backend block with ONE of the following at a time.
+
+# Weighted Round Robin (approximately 5:1):
+upstream backend {
+    server 192.168.125.130 weight=5;
+    server 192.168.125.131 weight=1;
+}
+
+# Least Connections:
+upstream backend {
+    least_conn;
+    server 192.168.125.130;
+    server 192.168.125.131;
+}
+
+# IP Hash:
+upstream backend {
+    ip_hash;
+    server 192.168.125.130;
+    server 192.168.125.131;
+}
+
+# Generic Hash:
+upstream backend {
+    hash $request_uri consistent;
+    server 192.168.125.130;
+    server 192.168.125.131;
+}
+
+# Random:
+upstream backend {
+    random;
+    server 192.168.125.130;
+    server 192.168.125.131;
+}
+
+# Backup server:
+upstream backend {
+    server 192.168.125.130;
+    server 192.168.125.131 backup;
+}
+
+6. AFTER EVERY CONFIGURATION CHANGE (VM1)
+sudo nginx -t && sudo systemctl restart nginx
+# Refresh http://192.168.125.132 in Windows Firefox (Ctrl+F5).
+# Weighted: observe many requests; Server 1 should receive more.
+# Least Connections: requires concurrent active requests for meaningful testing.
+# IP Hash: same client normally reaches same backend.
+# Generic Hash: same URI normally reaches same backend; try /?id=1 and /?id=2.
+# Random: either server may respond; observe many requests.
+# Backup: normally Server 1 responds.
+
+# Backup test - VM2:
+sudo systemctl stop httpd
+# Refresh Firefox: Server 2 should respond.
+sudo systemctl start httpd
+# After failure timeout, Server 1 should respond again.
+
+7. TROUBLESHOOT 502 BAD GATEWAY (VM1)
+sudo setsebool -P httpd_can_network_connect 1
+sudo nginx -t && sudo systemctl restart nginx
+sudo tail -n 30 /var/log/nginx/error.log
+# Verify Apache is running on both backends, port 80 allowed, and IPs correct.
+# SELinux command fixes SELinux-related errors, not every possible 502.
+
+# This is the standalone Apache-based practical we discussed, not a verbatim
+# transcription of NDC notes. Algorithm configurations have been covered;
+# successful verification of each method has not yet been confirmed.
