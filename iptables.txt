@@ -1,0 +1,308 @@
+
+# VM1 - Firewall : Bridged WAN (DHCP) + LAN Segment
+# VM2 - Client 1 : LAN Segment
+# VM3 - Client 2 : LAN Segment
+# ==========================================
+# STEP 1 - NETWORK SETUP (ALL VMs)
+
+sudo nmtui
+
+# VM1 - Adapter 1 (Bridged, as illustrated by assignment WAN IP)
+# IPv4 : Automatic
+# VM1 - Adapter 2 (LAN)
+# IPv4    : Manual
+# Address : 192.168.125.5/24
+# Gateway : Empty
+# DNS     : Empty
+
+# VM2 - Client 1
+# IPv4    : Manual
+# Address : 192.168.125.15/24
+# Gateway : 192.168.125.5
+# DNS     : 192.168.72.20
+
+# VM3 - Client 2
+# IPv4    : Manual
+# Address : 192.168.125.20/24
+# Gateway : 192.168.125.5
+# DNS     : 192.168.72.20
+
+# Verification
+ip a
+ip route
+cat /etc/resolv.conf
+
+# Check from both clients
+ping -c 4 192.168.125.5
+# ==========================================
+# STEP 2 - FIREWALL SETUP (VM1 ONLY)
+
+sudo -i
+yum install iptables-services bind-utils -y
+
+# Disable firewalld (lab VM only)
+systemctl stop firewalld
+systemctl disable firewalld
+systemctl enable --now iptables
+
+# Set default policies
+iptables -P INPUT ACCEPT
+iptables -P OUTPUT ACCEPT
+iptables -P FORWARD DROP
+
+# Flush existing rules
+iptables -F
+iptables -t nat -F
+
+# Verify
+iptables -L -n -v
+iptables -t nat -L -n -v
+
+# ==========================================
+# STEP 3 - ENABLE IP FORWARDING (VM1)
+sysctl -w net.ipv4.ip_forward=1
+
+# Verify (Expected output: 1)
+cat /proc/sys/net/ipv4/ip_forward
+
+# Permanent IP forwarding
+vim /etc/sysctl.conf
+
+# Add the below line:
+# net.ipv4.ip_forward = 1
+
+sysctl -p
+
+# ==========================================
+# STEP 4 - NAT AND STATEFUL INSPECTION (VM1)
+ip a
+ip route
+
+# CHANGE ens160 to your external WAN interface
+# CHANGE LAN network according to exam question
+iptables -t nat -A POSTROUTING -s 192.168.125.0/24 -o ens160 -j MASQUERADE
+iptables -A FORWARD -m conntrack --ctstate INVALID -j DROP
+iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+
+# ==========================================
+# STEP 5 - ALLOW DNS FOR ALL CLIENTS (VM1)
+# CHANGE LAN network and DNS server IP
+iptables -A FORWARD -s 192.168.125.0/24 -d 192.168.72.20 -p udp --dport 53 -j ACCEPT
+iptables -A FORWARD -s 192.168.125.0/24 -d 192.168.72.20 -p tcp --dport 53 -j ACCEPT
+# ==========================================
+# STEP 6 - CLIENT 1 WEBSITES (VM1)
+# ==========================================
+iptables -I FORWARD 1 -s 192.168.125.15 -d www.redhat.com -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+
+iptables -I FORWARD 2 -s 192.168.125.15 -d www.python.org -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+
+iptables -I FORWARD 3 -s 192.168.125.15 -d www.wikipedia.org -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+
+iptables -I FORWARD 4 -s 192.168.125.15 -d www.ibm.com -p tcp --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+# ==========================================
+# STEP 7 - CLIENT 2 WEBSITES (VM1)
+# STEP 8 - COMMON WEBSITES (VM1)
+# ==========================================
+
+# ==========================================
+# STEP 9 - ALLOW PING FROM CLIENT 1 (VM1)
+# ==========================================
+
+# CHANGE Client 1 IP and ping destination
+iptables -A FORWARD -s 192.168.125.15 -d 192.168.74.254 -p icmp --icmp-type echo-request -j ACCEPT
+
+# ==========================================
+# STEP 10 - BLOCK ALL OTHER TRAFFIC (VM1)
+# ==========================================
+iptables -P FORWARD DROP
+
+# ==========================================
+# STEP 12 - VERIFICATION (CLIENT 1)
+# ==========================================
+
+ping -c 4 192.168.74.254
+# Expected: Success
+
+# ==========================================
+# STEP 13 - VERIFICATION (CLIENT 2)
+# ==========================================
+
+ping -c 4 192.168.74.254
+# Expected: Failure
+
+# SSH CONNECTION PROTECTION (VM1)
+# ==========================================
+
+sudo -i
+
+# Allow SSH forwarding to internal client
+iptables -A FORWARD -d 192.168.125.30 -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT
+
+# Track new SSH connections
+iptables -I FORWARD 1 -p tcp --dport 22 -m conntrack --ctstate NEW -m recent --name SSH --set
+
+# Drop connections exceeding 15 within 3 seconds
+iptables -I FORWARD 2 -p tcp --dport 22 -m conntrack --ctstate NEW -m recent --name SSH --rcheck --seconds 3 --hitcount 16 -j DROP
+
+# Verification
+iptables -L FORWARD -n -v --line-numbers
+cat /proc/net/xt_recent/SSH
+
+# ==========================================================
+# ASSIGNMENT 2 - PORT FORWARDING AND FIREWALL PROTECTION
+# Reference: ass2.pdf, pages 1-4
+# ==========================================================
+# Separate experiment: restore clean snapshots or reset rules below.
+# Use only authorized, isolated lab systems. Bridged WAN connects to
+# the physical network; use an isolated approved lab network for tests.
+# VM1 Firewall: Adapter 1 Bridged/DHCP; Adapter 2 LAN Segment
+# VM2 Inside client: same LAN Segment, 192.168.125.30/24
+# VM3 Kali: same authorized WAN-side network as firewall
+# Firewall LAN: 192.168.125.10/24; no gateway on LAN adapter
+# Firewall WAN example from PDF: 192.168.74.184 (DHCP; check actual IP)
+# Client gateway: 192.168.125.10; DNS: reachable assigned lab DNS
+# WAN and LAN must be on different subnets.
+
+# 1. NETWORK SETUP (ALL VMs)
+ip -br a
+ip route
+sudo nmtui
+# Set addresses above, save, deactivate/activate connections.
+# Client: ping -c 4 192.168.125.10
+# Firewall: ping -c 4 192.168.125.30
+
+# 2. WEB AND SSH SERVER (VM2)
+# Install packages before restricting forwarding, or using temporary NAT.
+sudo yum install -y python3 openssh-server
+sudo systemctl enable --now sshd
+sudo firewall-cmd --permanent --add-port=7000/tcp
+sudo firewall-cmd --permanent --add-service=ssh
+sudo firewall-cmd --reload
+mkdir -p ~/web1
+cd ~/web1
+echo 'Assignment 2 - Internal Client Web Server' > index.html
+python3 -m http.server 7000 --bind 192.168.125.30
+# Leave this terminal running. Test Firefox: http://192.168.125.30:7000
+
+# 3. FIREWALL (VM1, ROOT CONSOLE)
+sudo -i
+yum install -y iptables-services
+systemctl disable --now firewalld
+systemctl enable --now iptables
+WAN=ens160
+LAN=ens224
+WANIP=192.168.74.184
+CLIENT=192.168.125.30
+NET=192.168.125.0/24
+iptables -P INPUT ACCEPT
+iptables -P OUTPUT ACCEPT
+iptables -P FORWARD DROP
+iptables -F
+iptables -t nat -F
+sysctl -w net.ipv4.ip_forward=1
+# Persistent forwarding:
+echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/99-ndc-forward.conf
+
+# 4. NAT AND PORT FORWARDING (VM1)
+# PDF screenshot uses WAN port 8080 -> client port 7000.
+# Also map WAN port 80 for the port-80 protection exercise in the text.
+iptables -t nat -A POSTROUTING -s "$NET" -o "$WAN" -j MASQUERADE
+iptables -t nat -A PREROUTING -i "$WAN" -d "$WANIP" -p tcp --dport 8080 -j DNAT --to-destination "$CLIENT":7000
+iptables -t nat -A PREROUTING -i "$WAN" -d "$WANIP" -p tcp --dport 80 -j DNAT --to-destination "$CLIENT":7000
+iptables -t nat -A PREROUTING -i "$WAN" -d "$WANIP" -p tcp --dport 22 -j DNAT --to-destination "$CLIENT":22
+iptables -A FORWARD -m conntrack --ctstate INVALID -j DROP
+iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A FORWARD -i "$WAN" -o "$LAN" -d "$CLIENT" -p tcp -m multiport --dports 22,7000 -m conntrack --ctstate NEW -j ACCEPT
+# If client needs internet for installing packages, temporarily allow:
+# iptables -A FORWARD -i "$LAN" -o "$WAN" -s "$CLIENT" -m conntrack --ctstate NEW -j ACCEPT
+# Remove that temporary rule afterwards with the same rule using -D.
+service iptables save
+
+# 5. VERIFICATION (WAN-SIDE LAB CLIENT / KALI)
+# Replace example IP with actual WAN IP; test only authorized lab network.
+# Firefox: http://192.168.74.184:8080
+# Firefox: http://192.168.74.184
+ssh username@192.168.74.184
+# SSH should connect to VM2, not VM1. Verify hostname after login.
+nmap -sT -p 22,80,8080 192.168.74.184
+# Expected: 22 and 8080 open (also 80 with additional mapping above).
+# VM1:
+iptables -t nat -L -nv --line-numbers
+iptables -L FORWARD -nv --line-numbers
+
+# 6. LIMIT MODULE - PING RATE PROTECTION (VM1)
+# ICMP addressed to firewall WAN traverses INPUT, not FORWARD.
+# PDF example: 5/sec, burst 10. Insert before any existing accept.
+iptables -I INPUT 1 -i "$WAN" -p icmp --icmp-type echo-request -m limit --limit 5/s --limit-burst 10 -j ACCEPT
+iptables -I INPUT 2 -i "$WAN" -p icmp --icmp-type echo-request -j DROP
+# Observe counters and resources on firewall before/after bounded test:
+watch -n 1 'iptables -L INPUT -nv --line-numbers'
+# In a second terminal:
+top
+# Kali: normal bounded ping test (not flood or spoofed traffic):
+ping -c 20 192.168.74.184
+# A normal ping may not exceed this limit; zero drops is possible.
+# Show the rule counters and CPU usage; do not claim flood results.
+
+# 7. RECENT MODULE - SYN CONNECTION RATE PROTECTION (VM1)
+# PDF example: 20 matches in 1 second. Apply to forwarded web traffic.
+# After DNAT, destination port is 7000 (not WAN port 80/8080).
+# Count new SYNs per source IP, including retransmissions.
+iptables -I FORWARD 1 -i "$WAN" -o "$LAN" -d "$CLIENT" -p tcp --syn --dport 7000 -m conntrack --ctstate NEW -m recent --name WEB --set
+iptables -I FORWARD 2 -i "$WAN" -o "$LAN" -d "$CLIENT" -p tcp --syn --dport 7000 -m conntrack --ctstate NEW -m recent --name WEB --rcheck --seconds 1 --hitcount 20 -j DROP
+# Verify with normal browser requests from authorized WAN-side client.
+iptables -L FORWARD -nv --line-numbers
+cat /proc/net/xt_recent/WEB
+# This is rate protection, not proof of resistance to a real SYN flood.
+
+# 8. RECENT MODULE - SSH CONNECTION PROTECTION (VM1)
+# Assignment: more than 15 new connections within 3 seconds => drop.
+# --set first, then --rcheck hitcount 16, so the 16th match is dropped.
+iptables -I FORWARD 1 -i "$WAN" -o "$LAN" -d "$CLIENT" -p tcp --syn --dport 22 -m conntrack --ctstate NEW -m recent --name SSH2 --set
+iptables -I FORWARD 2 -i "$WAN" -o "$LAN" -d "$CLIENT" -p tcp --syn --dport 22 -m conntrack --ctstate NEW -m recent --name SSH2 --rcheck --seconds 3 --hitcount 16 -j DROP
+iptables -L FORWARD -nv --line-numbers
+cat /proc/net/xt_recent/SSH2
+service iptables save
+# Counts SYN packets, not incorrect passwords. Verify with a normal SSH login.
+
+# 9. FAIL2BAN (VM2 INSIDE CLIENT)
+# Install before restrictions or use temporary outbound rule in step 4.
+sudo yum install -y epel-release dnf-plugins-core
+sudo dnf config-manager --set-enabled crb
+sudo yum install -y fail2ban fail2ban-firewalld
+sudo systemctl enable --now sshd
+sudo vim /etc/fail2ban/jail.d/sshd.local
+# Add the following configuration (not shell commands):
+# [sshd]
+# enabled = true
+# backend = systemd
+# findtime = 4m
+# maxretry = 5
+# bantime = 3m
+# bantime.increment = true
+# bantime.multipliers = 1 2 4 8 16 32
+# bantime.factor = 1
+# Keep persistent Fail2ban database enabled for repeat-offender tracking.
+sudo fail2ban-client -t
+sudo systemctl enable --now fail2ban
+sudo systemctl restart fail2ban
+sudo fail2ban-client status sshd
+# From Kali: manually enter 5 wrong passwords for your own lab account
+# within 4 minutes (may require a second SSH session).
+# ssh username@192.168.74.184
+# On VM2:
+sudo fail2ban-client status sshd
+sudo journalctl -u fail2ban -n 30
+# After first ban expires naturally (3 minutes), repeat manual test.
+# Expected next ban for same source IP: 6 minutes; check logs.
+# Do not unban between tests, as it may affect repeat-ban verification.
+# End of test: sudo fail2ban-client set sshd unbanip ACTUAL_KALI_IP
+
+# 10. FINAL VERIFICATION / EXAM CHANGES
+# VM1:
+iptables -L -nv --line-numbers
+iptables -t nat -L -nv --line-numbers
+sysctl net.ipv4.ip_forward
+service iptables save
+# VM2: sudo fail2ban-client status sshd
+# Firefox: WAN IP port 8080; SSH: WAN IP port 22.
